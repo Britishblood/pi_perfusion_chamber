@@ -31,6 +31,12 @@ MODES = {1: (0, 0),
          16: (1, 1),
          32: (None, 1)}
 
+
+def validate_duty(percent):
+    # Bei maximal 200 Hz bleiben mindestens 5 µs für beide Pegel.
+    if not isfinite(percent) or not 0.1 <= percent <= 99.9:
+        raise ValueError("Tastgrad muss zwischen 0.1 und 99.9 Prozent liegen.")
+
 class HardwarePWM:
     """Reserviert ausschließlich einen zuvor freien PWM-Kanal."""
     def __init__(self, chip="/sys/class/pwm/pwmchip0"):
@@ -56,11 +62,17 @@ class HardwarePWM:
     def write(self, name, value):
         (self.path / name).write_text(str(value))
 
-    def start(self, frequency):
+    def set_duty_cycle(self, percent):
+        validate_duty(percent)
+        self.write("duty_cycle", round(self.period_ns * percent / 100))
+
+    def start(self, frequency, duty_cycle=50.0):
+        validate_duty(duty_cycle)
         period = round(1_000_000_000 / frequency)
         self.write("duty_cycle", 0)
         self.write("period", period)
-        self.write("duty_cycle", period // 2)
+        self.period_ns = period
+        self.set_duty_cycle(duty_cycle)
         self.write("enable", 1)
 
     def stop(self):
@@ -79,7 +91,10 @@ class Pump:
         self._lock = RLock()
         self.running = False
         self._closed = False
+
         self.frequency = 20.0
+        self._duty_cycle = 50.0
+
         self.microstepping = 1
         self.last_fault = None
 
@@ -97,6 +112,23 @@ class Pump:
             stack.callback(self.step_pin.close)
             self.fault_pin.when_activated = self.handle_fault
             self._resources = stack.pop_all()
+
+    @property
+    def duty_cycle(self):
+        return self._duty_cycle
+
+    def set_duty_cycle(self, percent: float):
+        """Tastgrad in Prozent. Im Betrieb nur die HIGH-Zeit ändern."""
+        with self._lock:
+            self._check_open()
+            validate_duty(percent)
+            if self.running:
+                try:
+                    self.step_pin.set_duty_cycle(percent)
+                except BaseException:
+                    self.stop()
+                    raise
+            self._duty_cycle = percent
 
     def _check_open(self):
         if self._closed:
@@ -119,22 +151,6 @@ class Pump:
             self.m1_pin.value = m1
             self.microstepping = step
 
-    def set_frequency(self, frequency: float):
-        """STEP-Impulse/s. 0 stoppt und behält den letzten positiven Sollwert."""
-        with self._lock:
-            self._check_open()
-            if frequency == 0:
-                self.stop()
-                return
-            if not isfinite(frequency) or not 1 <= frequency <= 200:
-                raise ValueError("Testbereich 1 bis 200 Hz, 0 zum Stoppen.")
-            if self.running:
-                try:
-                    self.step_pin.start(frequency)
-                except BaseException:
-                    self.stop()
-                    raise
-            self.frequency = frequency
 
     def set_frequency(self, frequency: float):
         """STEP-Impulse/s. 0 stoppt und behält den letzten positiven Sollwert."""
