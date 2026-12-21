@@ -1,6 +1,7 @@
-from src.pump import Pump, validate_duty
+from math import isfinite
+from src.pump import Pump, validate_duty, validate_frequency
 from time import sleep
-import argparse
+
 
 
 def test_gpio(loopback=False):
@@ -57,41 +58,17 @@ def test_gpio(loopback=False):
         print("Messfolge beendet. FLT und High-Z ohne Prüfbrücken nicht verifiziert.")
     return 0
 
-def run_test():
-    parser = argparse.ArgumentParser(description="Pi 3 B ohne angeschlossenen DRV8834")
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument("--test-step", action="store_true", help="20 Hz für 10 s")
-    group.add_argument("--test-gpio", action="store_true", help="Geführter GPIO-Test")
-    parser.add_argument("--loopback", action="store_true",
-                        help="Zusätzlich FLT und M0 über zwei 10-kΩ-Prüfbrücken prüfen")
-    parser.add_argument("--duty-cycle", type=float, metavar="PERCENT",
-                        help="STEP-Tastgrad in Prozent (0.1–99.9, Standard 50)")
-    args = parser.parse_args()
 
-
-    if args.duty_cycle is not None:
-        if not args.test_step:
-            parser.error("--duty-cycle erfordert --test-step")
-        try:
-            validate_duty(args.duty_cycle)
-        except ValueError as exc:
-            parser.error(str(exc))
-    else:
-        args.duty_cycle = 50.0
-
-    if args.loopback and not args.test_gpio:
-        parser.error("--loopback erfordert --test-gpio")
-    try:
-        if args.test_gpio:
-            raise SystemExit(test_gpio(args.loopback))
-        elif args.test_step:
-            with Pump(id=1) as pump:
-                print("GPIO18, Pin 12: 20 Hz, {args.duty_cycle:g} %, 10 s. ENBL HIGH, SLP LOW.")
-                pump.step_pin.start(20, args.duty_cycle)
-                sleep(10)
-            print("PWM beendet.")
-        else:
-            parser.print_help()
-    except (KeyboardInterrupt, EOFError):
-        print("\nTest abgebrochen.")
-        raise SystemExit(130)
+def test_step(frequency=20, duty_cycle=50, duration=10):
+    """STEP ohne angeschlossenen Treiber messen. Angaben in Hz, Prozent und Sekunden."""
+    validate_frequency(frequency)
+    validate_duty(duty_cycle)
+    if not isfinite(duration) or duration <= 0:
+        raise ValueError("Die Dauer muss positiv und endlich sein.")
+    with Pump(id=1) as pump:
+        print(f"GPIO18, Pin 12: {frequency:g} Hz, {duty_cycle:g} %, "
+              f"{duration:g} s. ENBL HIGH, SLP LOW.", flush=True)
+        pump.step_pin.start(frequency, duty_cycle)
+        sleep(duration)
+    print("PWM beendet.")
+    return 0

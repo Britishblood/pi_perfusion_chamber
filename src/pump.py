@@ -32,6 +32,11 @@ MODES = {1: (0, 0),
          32: (None, 1)}
 
 
+
+def validate_frequency(frequency):
+    if not isfinite(frequency) or not 1 <= frequency <= 200:
+        raise ValueError("STEP-Frequenz muss zwischen 1 und 200 Hz liegen.")
+
 def validate_duty(percent):
     # Bei maximal 200 Hz bleiben mindestens 5 µs für beide Pegel.
     if not isfinite(percent) or not 0.1 <= percent <= 99.9:
@@ -67,6 +72,7 @@ class HardwarePWM:
         self.write("duty_cycle", round(self.period_ns * percent / 100))
 
     def start(self, frequency, duty_cycle=50.0):
+        validate_frequency(frequency)
         validate_duty(duty_cycle)
         period = round(1_000_000_000 / frequency)
         self.write("duty_cycle", 0)
@@ -159,11 +165,12 @@ class Pump:
             if frequency == 0:
                 self.stop()
                 return
+            validate_frequency(frequency)
             if not isfinite(frequency) or not 1 <= frequency <= 200:
                 raise ValueError("Testbereich 1 bis 200 Hz, 0 zum Stoppen.")
             if self.running:
                 try:
-                    self.step_pin.start(frequency)
+                    self.step_pin.start(frequency, self.duty_cycle)
                 except BaseException:
                     self.stop()
                     raise
@@ -189,7 +196,7 @@ class Pump:
                 if self.fault_pin.is_active:
                     self.last_fault = "FLT LOW beim Aktivieren"
                     raise RuntimeError(self.last_fault)
-                self.step_pin.start(self.frequency)
+                self.step_pin.start(self.frequency, self.duty_cycle)
             except BaseException:
                 self.stop()
                 raise
