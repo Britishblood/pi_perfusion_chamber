@@ -179,24 +179,49 @@ class Pump:
     def start(self):
         with self._lock:
             self._check_open()
+
             if self.running:
                 return
+
             if self.microstepping is None:
                 raise RuntimeError("Mikroschrittmodus erneut setzen.")
+
             try:
-                self.enable_pin.off()  # ENBL HIGH
-                self.sleep_pin.off()   # SLP HIGH
-                sleep(0.010)
+                self.enable_pin.off()
+
+                print("Treiber wird aufgeweckt...")
+                self.sleep_pin.off()
+
+                sleep(1.0)
+
+                print(f"FLT nach Wake-up: {self.fault_pin.is_active}")
+
                 if self.fault_pin.is_active:
                     self.last_fault = "FLT LOW beim Aufwecken"
                     raise RuntimeError(self.last_fault)
+
+                print("Motorendstufen werden aktiviert...")
+
                 self.running = True
-                self.enable_pin.on()   # ENBL LOW
-                sleep(0.002)
+                self.enable_pin.on()
+
+                sleep(0.1)
+
+                print(f"FLT nach Enable: {self.fault_pin.is_active}")
+
                 if self.fault_pin.is_active:
                     self.last_fault = "FLT LOW beim Aktivieren"
                     raise RuntimeError(self.last_fault)
-                self.step_pin.start(self.frequency, self.duty_cycle)
+
+                print("PWM wird gestartet...")
+
+                self.step_pin.start(
+                    self.frequency,
+                    self.duty_cycle
+                )
+
+                print("PWM gestartet.")
+
             except BaseException:
                 self.stop()
                 raise
@@ -215,12 +240,21 @@ class Pump:
                     self.step_pin.stop()
 
     def handle_fault(self):
-        # FLT folgt im Schlaf über den 10-kOhm-Widerstand dem SLP-Pegel.
+        event_time = monotonic()
+        fault_active = self.fault_pin.is_active
+
+        print(
+            f"FLT Callback | "
+            f"Zeit: {event_time:.6f} | "
+            f"Fault active: {fault_active} | "
+            f"Running: {self.running}"
+        )
+
         with self._lock:
             if self.running:
                 self.last_fault = "FLT LOW im Betrieb"
                 self.stop()
-                print(f"Pumpe {self.id}: {self.last_fault}", flush=True)
+                print(f"Pumpe {self.id}: {self.last_fault}")
 
 
     def close(self):
