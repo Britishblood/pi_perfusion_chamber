@@ -240,21 +240,19 @@ class Pump:
                     self.step_pin.stop()
 
     def handle_fault(self):
-        event_time = monotonic()
-        fault_active = self.fault_pin.is_active
-
-        print(
-            f"FLT Callback | "
-            f"Zeit: {event_time:.6f} | "
-            f"Fault active: {fault_active} | "
-            f"Running: {self.running}"
-        )
+        if not self.running:
+            return
 
         with self._lock:
-            if self.running:
-                self.last_fault = "FLT LOW im Betrieb"
-                self.stop()
-                print(f"Pumpe {self.id}: {self.last_fault}")
+
+            if not self.running:
+                return
+
+            self.last_fault = "FLT LOW im Betrieb"
+
+            self.stop()
+
+            print(f"Pumpe {self.id}: {self.last_fault}")
 
 
     def close(self):
