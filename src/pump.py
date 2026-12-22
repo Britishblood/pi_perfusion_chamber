@@ -14,6 +14,12 @@ PIN_M0 = 22
 PIN_M1 = 23
 PIN_SLEEP = 24
 
+FREQUENCY_MIN = 1.0
+FREQUENCY_MAX = 1500.0
+
+DUTY_CYCLE_MIN = 1.0
+DUTY_CYCLE_MAX = 99.0
+
 # M0, M1. None bedeutet Eingang ohne Pull-Widerstand.
 '''
 MO      M1      Schrittaufloesung
@@ -34,13 +40,23 @@ MODES = {1: (0, 0),
 
 
 def validate_frequency(frequency):
-    if not isfinite(frequency) or not 1 <= frequency <= 200:
-        raise ValueError("STEP-Frequenz muss zwischen 1 und 200 Hz liegen.")
+    if not isfinite(frequency) or not (
+        FREQUENCY_MIN <= frequency <= FREQUENCY_MAX
+    ):
+        raise ValueError(
+            f"STEP-Frequenz muss zwischen "
+            f"{FREQUENCY_MIN} und {FREQUENCY_MAX} Hz liegen."
+        )
+
 
 def validate_duty(percent):
-    # Bei maximal 200 Hz bleiben mindestens 5 µs für beide Pegel.
-    if not isfinite(percent) or not 0.1 <= percent <= 99.9:
-        raise ValueError("Tastgrad muss zwischen 0.1 und 99.9 Prozent liegen.")
+    if not isfinite(percent) or not (
+        DUTY_CYCLE_MIN <= percent <= DUTY_CYCLE_MAX
+    ):
+        raise ValueError(
+            f"Tastgrad muss zwischen "
+            f"{DUTY_CYCLE_MIN} und {DUTY_CYCLE_MAX} % liegen."
+        )
 
 class HardwarePWM:
     """Reserviert ausschließlich einen zuvor freien PWM-Kanal."""
@@ -57,7 +73,8 @@ class HardwarePWM:
                 sleep(0.01)
             self.write("enable", 0)
             self.write("duty_cycle", 0)
-            self.write("period", 50_000_000)
+            self.period_ns = 50_000_000
+            self.write("period", self.period_ns)
             self.write("polarity", "normal")
         except BaseException:
             (self.chip / "unexport").write_text("0")
@@ -157,23 +174,26 @@ class Pump:
             self.m1_pin.value = m1
             self.microstepping = step
 
-
     def set_frequency(self, frequency: float):
-        """STEP-Impulse/s. 0 stoppt und behält den letzten positiven Sollwert."""
         with self._lock:
             self._check_open()
+
             if frequency == 0:
                 self.stop()
                 return
+
             validate_frequency(frequency)
-            if not isfinite(frequency) or not 1 <= frequency <= 200:
-                raise ValueError("Testbereich 1 bis 200 Hz, 0 zum Stoppen.")
+
             if self.running:
                 try:
-                    self.step_pin.start(frequency, self.duty_cycle)
+                    self.step_pin.start(
+                        frequency,
+                        self.duty_cycle
+                    )
                 except BaseException:
                     self.stop()
                     raise
+
             self.frequency = frequency
 
     def start(self):

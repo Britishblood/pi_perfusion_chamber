@@ -14,7 +14,7 @@ def main(argv=None):
     group.add_argument("--test-step", action="store_true", help="STEP ohne Treiber prüfen")
     group.add_argument("--test-gpio", action="store_true", help="GPIOs ohne Treiber prüfen")
     parser.add_argument("--loopback", action="store_true", help="Nur für --test-gpio")
-    parser.add_argument("--frequency", type=float, help="1–200 Hz, Standard 1 bei --run, 20 bei --test-step")
+    parser.add_argument("--frequency", type=float, help="1–1500 Hz, Standard 1 bei --run, 20 bei --test-step")
     parser.add_argument("--duration", type=float, help="Sekunden, bei --run erforderlich, sonst 10")
     parser.add_argument("--duty-cycle", type=float, help="0.1–99.9 Prozent, Standard 50")
     parser.add_argument("--microstepping", type=int, choices=sorted(MODES), help="Nur --run, Standard 1")
