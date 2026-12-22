@@ -4,7 +4,7 @@ from contextlib import ExitStack
 from math import isfinite
 from pathlib import Path
 from threading import RLock
-from time import sleep
+from time import monotonic, sleep
 
 
 PIN_FAULT = 17
@@ -232,6 +232,43 @@ class Pump:
             finally:
                 self._closed = True
                 self._resources.close()
+
+    def run(self, run_time: float, frequency: float, duty_cycle: float = 50.0,
+            microstepping: int = 1):
+        """Zeitgesteuerter Lauf in Sekunden, Hz und Prozent, ohne Impulszählung."""
+        if not isfinite(run_time) or run_time <= 0:
+            raise ValueError("Laufzeit muss positiv und endlich sein.")
+        validate_frequency(frequency)
+        validate_duty(duty_cycle)
+        with self._lock:
+            self._check_open()
+            if self.running:
+                raise RuntimeError("Pumpe läuft bereits.")
+            self.set_microstepping(microstepping)
+            self.set_duty_cycle(duty_cycle)
+            self.set_frequency(frequency)
+            self.last_fault = None
+
+        try:
+            self.start()
+            end = monotonic() + run_time
+            while True:
+                with self._lock:
+                    if self.last_fault:
+                        raise RuntimeError(self.last_fault)
+                    if not self.running:
+                        raise RuntimeError("Lauf vorzeitig gestoppt.")
+                    if self.fault_pin.is_active:
+                        self.last_fault = "FLT LOW im Betrieb"
+                        raise RuntimeError(self.last_fault)
+                    remaining = end - monotonic()
+                    if remaining <= 0:
+                        self.stop()
+                        return
+                sleep(min(remaining, 0.02))
+        finally:
+            if self.running:
+                self.stop()
 
     def __enter__(self):
         return self
